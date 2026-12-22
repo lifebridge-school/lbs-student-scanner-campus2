@@ -53,6 +53,40 @@ button.primary,button.secondary{border:0;border-radius:13px;padding:14px 18px;fo
  async function stopCamera(){autoResume=false;if(scanner&&scanning){try{await scanner.stop();}catch(e){}}scanning=false;$("stopButton").classList.add("hidden");$("startButton").classList.remove("hidden");$("startButton").disabled=false;}
  async function startCamera(){if(!currentUser){showResult("Please sign in first.","error");return;}if(scanning||processing)return;if(typeof Html5Qrcode==="undefined"){showResult("QR scanner library did not load. Check your internet connection.","error");return;}$("startButton").disabled=true;$("nextScanButton").classList.add("hidden");try{if(!scanner)scanner=new Html5Qrcode("reader");const cams=await Html5Qrcode.getCameras();if(!cams||!cams.length)throw new Error("No camera was found.");const cam=cams.find(c=>/back|rear|environment/i.test(c.label))||cams[0];await scanner.start(cam.id,{fps:10,qrbox:{width:230,height:230}},onScanSuccess);scanning=true;$("stopButton").classList.remove("hidden");$("startButton").classList.add("hidden");$("startButton").disabled=false;showResult("Camera ready. Selected action: "+(selectedEvent==="IN"?"CHECK IN":"CHECK OUT")+". Scan one student QR code.");}catch(e){scanning=false;$("startButton").classList.remove("hidden");$("startButton").disabled=false;showResult("CAMERA ERROR\n"+(e.message||e),"error");}}
 
+
+ // Short audible confirmation tone. Audio is prepared when the teacher taps
+ // START SCANNING, which helps mobile browsers allow the sound after a scan.
+ let scanAudioContext = null;
+ function prepareScanAudio(){
+   try {
+     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+     if (!AudioContextClass) return;
+     if (!scanAudioContext) scanAudioContext = new AudioContextClass();
+     if (scanAudioContext.state === "suspended") scanAudioContext.resume();
+   } catch (error) {
+     console.warn("Scan sound is unavailable:", error);
+   }
+ }
+ function playScanSound(eventCode){
+   try {
+     prepareScanAudio();
+     if (!scanAudioContext || scanAudioContext.state !== "running") return;
+     const oscillator = scanAudioContext.createOscillator();
+     const gain = scanAudioContext.createGain();
+     oscillator.type = "sine";
+     oscillator.frequency.value = eventCode === "IN" ? 880 : 660;
+     gain.gain.setValueAtTime(0.0001, scanAudioContext.currentTime);
+     gain.gain.exponentialRampToValueAtTime(0.18, scanAudioContext.currentTime + 0.02);
+     gain.gain.exponentialRampToValueAtTime(0.0001, scanAudioContext.currentTime + 0.22);
+     oscillator.connect(gain);
+     gain.connect(scanAudioContext.destination);
+     oscillator.start();
+     oscillator.stop(scanAudioContext.currentTime + 0.23);
+   } catch (error) {
+     console.warn("Scan confirmation tone could not be played:", error);
+   }
+ }
+
  function speakScanConfirmation(eventCode){
    if(!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
 
@@ -125,6 +159,7 @@ button.primary,button.secondary{border:0;border-radius:13px;padding:14px 18px;fo
      showResult("SCAN SUBMITTED SUCCESSFULLY!\n\nStudent ID: "+studentId+
        "\nAction: "+(selectedEvent==="IN"?"CHECK IN":"CHECK OUT")+
        "\n\nPlease check this student's information. When you are ready, press NEXT SCAN.","success");
+     playScanSound(selectedEvent);
      speakScanConfirmation(selectedEvent);
      processing=false;
      scanLocked=false;
@@ -139,5 +174,5 @@ button.primary,button.secondary{border:0;border-radius:13px;padding:14px 18px;fo
    }
  }
  async function onScanSuccess(decodedText){if(scanLocked||processing)return;await submitScan(decodedText);}
- $("startButton").addEventListener("click",()=>{autoResume=false;startCamera();});$("nextScanButton").addEventListener("click",()=>{if(processing||scanning)return;if('speechSynthesis' in window)window.speechSynthesis.cancel();$("nextScanButton").classList.add("hidden");startCamera();});$("stopButton").addEventListener("click",async()=>{await stopCamera();showResult("Scanning stopped. Your selected action remains "+(selectedEvent==="IN"?"CHECK IN":"CHECK OUT")+".");});$("logoutButton").addEventListener("click",async()=>{autoResume=false;await stopCamera();if(resultUnsubscribe){resultUnsubscribe();resultUnsubscribe=null;}await signOut(auth);});
+ $("startButton").addEventListener("click",()=>{autoResume=false;prepareScanAudio();startCamera();});$("nextScanButton").addEventListener("click",()=>{if(processing||scanning)return;if('speechSynthesis' in window)window.speechSynthesis.cancel();$("nextScanButton").classList.add("hidden");startCamera();});$("stopButton").addEventListener("click",async()=>{await stopCamera();showResult("Scanning stopped. Your selected action remains "+(selectedEvent==="IN"?"CHECK IN":"CHECK OUT")+".");});$("logoutButton").addEventListener("click",async()=>{autoResume=false;await stopCamera();if(resultUnsubscribe){resultUnsubscribe();resultUnsubscribe=null;}await signOut(auth);});
 </script></body></html>
